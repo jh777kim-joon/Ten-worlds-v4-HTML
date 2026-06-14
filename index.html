@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>FIVE WORLDS · 워프 여정</title>
+<style>
+  :root{ --bg:#04060d; --ink:#eef2fb; --muted:#8b93a8; --neon:#7df9ff; }
+  *{box-sizing:border-box}
+  html{scroll-behavior:auto}
+  body{margin:0;background:var(--bg);color:var(--ink);overflow-x:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR",sans-serif;
+    -webkit-font-smoothing:antialiased;cursor:default;-webkit-tap-highlight-color:transparent}
+  #c{position:fixed;inset:0;display:block;z-index:1}
+  #spacer{position:relative;z-index:0;width:1px}   /* 스크롤 길이 = 여정 길이 */
+
+  #vignette{position:fixed;inset:0;z-index:5;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 50%, transparent 50%, rgba(0,0,0,.6) 100%)}
+  #grain{position:fixed;inset:0;z-index:6;pointer-events:none;opacity:.055;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    animation:gr 1.1s steps(3) infinite}
+  @keyframes gr{0%{transform:translate(0,0)}33%{transform:translate(-3%,2%)}66%{transform:translate(2%,-2%)}100%{transform:translate(0,0)}}
+
+  /* 세계 타이틀 (스크롤 위치에 따라 명멸) */
+  #titles{position:fixed;inset:0;z-index:4;pointer-events:none}
+  .world{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);
+    text-align:center;opacity:0;will-change:opacity,transform;padding:0 24px}
+  .world .ey{font-size:.74rem;letter-spacing:.38em;text-transform:uppercase;color:var(--muted);margin-bottom:22px}
+  .world h2{margin:0;font-weight:300;font-size:clamp(2.6rem,9vw,5.4rem);line-height:1.04;letter-spacing:-.01em}
+  .world h2 em{font-style:italic;font-weight:500}
+  .world .sub{margin-top:24px;font-size:.92rem;letter-spacing:.16em;color:var(--muted);text-transform:uppercase}
+
+  #intro{position:fixed;z-index:4;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;
+    transition:opacity .6s ease}
+  #intro .k{font-size:.74rem;letter-spacing:.34em;text-transform:uppercase;color:var(--neon);margin-bottom:18px}
+  #intro h1{margin:0;font-weight:300;font-size:clamp(2.4rem,8vw,4.6rem);letter-spacing:-.01em}
+  #intro h1 em{font-style:italic;font-weight:500}
+  #hint{position:fixed;z-index:7;left:0;right:0;bottom:30px;text-align:center;color:var(--muted);
+    font-size:.8rem;letter-spacing:.14em;transition:opacity .6s ease}
+  #hint .arrow{display:block;margin-top:8px;animation:bob 1.8s ease-in-out infinite}
+  @keyframes bob{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(6px);opacity:1}}
+
+  #boot{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+    background:var(--bg);color:var(--muted);font-size:.78rem;letter-spacing:.24em;text-transform:uppercase;transition:opacity .8s ease}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="vignette"></div>
+<div id="grain"></div>
+
+<div id="intro">
+  <div class="k">Five Worlds · 워프 여정</div>
+  <h1>빛의 끝으로, <em>워프.</em></h1>
+</div>
+
+<div id="titles"></div>
+
+<div id="hint">빠르게 스크롤하면 워프 · 천천히 도착
+  <span class="arrow">↓</span></div>
+
+<div id="spacer"></div>
+<div id="boot">spinning up the drive</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ===== 여정 정의 ===== */
+const WORLDS=[
+  {type:'river',   ey:'I · River',   t:'은하수의 ',  em:'강.',   sub:'Drift through the blue stream', a:0x04101f,b:0x0d3b6b,c:0x6fd6ff},
+  {type:'cluster', ey:'II · Cluster',t:'황금 ',      em:'성단.', sub:'A dense warm sphere',          a:0x140c03,b:0x5b3a0d,c:0xffce7a},
+  {type:'spiral',  ey:'III · Spiral',t:'보라빛 ',    em:'나선.', sub:'A slow turning galaxy',         a:0x0d0617,b:0x3a1d6b,c:0xbf8cff},
+  {type:'reef',    ey:'IV · Reef',   t:'에메랄드 ',  em:'성운.', sub:'Scattered emerald drift',       a:0x04140f,b:0x0d5b46,c:0x6fffc4},
+  {type:'heart',   ey:'V · Heart',   t:'장미빛 ',    em:'심장.', sub:'A pulsing rose core',           a:0x170610,b:0x6b1d3f,c:0xff8ab0},
+  {type:'ring',    ey:'VI · Ring',   t:'진홍의 ',    em:'고리.', sub:'A blazing crimson ring',        a:0x1a0703,b:0x6e2410,c:0xff6a3c},
+  {type:'pillar',  ey:'VII · Pillar',t:'청록의 ',    em:'기둥.', sub:'Columns of teal light',          a:0x041413,b:0x0d5450,c:0x3fe6d6},
+  {type:'shell',   ey:'VIII · Shell',t:'호박빛 ',    em:'껍질.', sub:'An amber spherical shell',       a:0x140f02,b:0x5e4310,c:0xffb84d},
+  {type:'spiral',  ey:'IX · Whirl',  t:'쪽빛 ',      em:'소용돌이.',sub:'An indigo whirlpool',          a:0x05081a,b:0x1d2a6b,c:0x6a83ff},
+  {type:'heart',   ey:'X · Dawn',    t:'여명의 ',    em:'핵.',   sub:'The white core of dawn',        a:0x141008,b:0x6b5a33,c:0xfff2d6},
+];
+const N=WORLDS.length;
+const PC=WORLDS.map((_,i)=>0.05 + i*(0.90/(N-1)));   // 10개 도착 지점, 자동 분배
+const ZSPAN=2600, LEAD=34;
+
+/* 스크롤 길이 */
+document.getElementById('spacer').style.height=(N+1.1)*100+'vh';
+
+/* ===== three 기본 ===== */
+const canvas=document.getElementById('c');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+renderer.setSize(innerWidth,innerHeight);
+renderer.setClearColor(0x04060d,1);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,0.1,4000);
+scene.add(camera);
+const clock=new THREE.Clock();
+
+function glowTexture(){const s=128,cv=document.createElement('canvas');cv.width=cv.height=s;
+  const x=cv.getContext('2d'),g=x.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+  g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.25,'rgba(255,255,255,.8)');
+  g.addColorStop(.5,'rgba(255,255,255,.2)');g.addColorStop(1,'rgba(255,255,255,0)');
+  x.fillStyle=g;x.fillRect(0,0,s,s);const t=new THREE.Texture(cv);t.needsUpdate=true;return t;}
+const GLOW=glowTexture();
+
+/* ===== 둥근 별 셰이더 (크기 다양 + 반짝임) ===== */
+const STAR_VERT=`attribute float aSize;attribute float aPhase;
+uniform float uTime,uPR;varying float vTw;
+void main(){vec4 mv=modelViewMatrix*vec4(position,1.0);
+ float tw=0.5+0.5*sin(uTime*2.2+aPhase*6.2831);vTw=tw;
+ gl_PointSize=clamp(aSize*(0.55+0.45*tw)*(300.0/max(-mv.z,1.0))*uPR,0.0,26.0);
+ gl_Position=projectionMatrix*mv;}`;
+const STAR_FRAG=`precision mediump float;uniform vec3 uColor;uniform float uAlpha;varying float vTw;
+void main(){vec2 d=gl_PointCoord-0.5;float r=length(d);if(r>0.5)discard;
+ float a=smoothstep(0.5,0.0,r);a*=a;                 // 둥근 코어 + 부드러운 가장자리
+ gl_FragColor=vec4(uColor*(0.7+0.6*vTw), a*uAlpha*(0.55+0.45*vTw));}`;
+const starMats=[];
+const STAR_PR=Math.min(devicePixelRatio,1.75);
+function makeStarMat(color,alpha){
+  const m=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uPR:{value:STAR_PR},
+    uColor:{value:new THREE.Color(color)},uAlpha:{value:alpha??1.0}},
+    vertexShader:STAR_VERT,fragmentShader:STAR_FRAG,
+    transparent:true,depthWrite:false,blending:THREE.AdditiveBlending});
+  starMats.push(m);return m;}
+
+/* ===== 배경 성운 (카메라 자식, 색이 세계 따라 변함) ===== */
+const NEB_FRAG=`precision highp float;varying vec2 vUv;
+uniform float uTime,uAspect;uniform vec3 uA,uB,uC;
+float hash(vec3 p){p=fract(p*0.3183099+0.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);
+ return mix(mix(mix(hash(i+vec3(0,0,0)),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){float v=0.0,a=0.5;for(int i=0;i<5;i++){v+=a*noise(p);p*=2.02;a*=0.5;}return v;}
+void main(){vec2 uv=(vUv-0.5);uv.x*=uAspect;vec3 p=vec3(uv*2.6,uTime*0.03);
+ vec3 q=vec3(fbm(p),fbm(p+vec3(3.1,1.7,8.2)),fbm(p+vec3(2.3,5.5,1.1)));
+ float n=fbm(p+3.4*q);n=pow(clamp(n,0.0,1.0),1.7);
+ vec3 col=mix(uA,uB,smoothstep(0.15,0.55,n));col=mix(col,uC,smoothstep(0.55,0.92,n));
+ col+=uC*pow(n,3.0)*0.6;gl_FragColor=vec4(col,1.0);}`;
+const nebU={uTime:{value:0},uAspect:{value:innerWidth/innerHeight},
+  uA:{value:new THREE.Color(WORLDS[0].a)},uB:{value:new THREE.Color(WORLDS[0].b)},uC:{value:new THREE.Color(WORLDS[0].c)}};
+const neb=new THREE.Mesh(new THREE.PlaneGeometry(900,640),
+  new THREE.ShaderMaterial({uniforms:nebU,depthWrite:false,
+    vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader:NEB_FRAG}));
+neb.position.z=-260;camera.add(neb);
+
+/* ===== 비행 경로: 스플라인 곡선 (직선이 아니라 굽이쳐 흐름) ===== */
+const path=new THREE.CatmullRomCurve3(
+  Array.from({length:12},(_,k)=>new THREE.Vector3(
+    Math.sin(k*0.8)*72, Math.cos(k*0.55)*46, -k*240)),
+  false,'catmullrom',0.5);
+const _p=new THREE.Vector3(),_t=new THREE.Vector3();
+
+/* ===== 별: 카메라에 붙어 표류 + 워프 (둥근 머리 + 꼬리) ===== */
+const SN=2300, sbase=[];
+const spos=new Float32Array(SN*2*3);
+const hpos=new Float32Array(SN*3);
+const hsize=new Float32Array(SN), hphase=new Float32Array(SN);
+for(let i=0;i<SN;i++){
+  const a=Math.random()*6.283, rad=Math.sqrt(Math.random())*140+4;
+  sbase[i]={x:Math.cos(a)*rad, y:Math.sin(a)*rad*0.75, z:30-Math.random()*860};
+  hsize[i]=0.8+Math.pow(Math.random(),3.0)*6.0;
+  hphase[i]=Math.random();
+}
+const starGrp=new THREE.Group();camera.add(starGrp);   // 카메라 로컬 → 경로가 휘어도 워프 일관
+const hgeo=new THREE.BufferGeometry();
+hgeo.setAttribute('position',new THREE.BufferAttribute(hpos,3));
+hgeo.setAttribute('aSize',new THREE.BufferAttribute(hsize,1));
+hgeo.setAttribute('aPhase',new THREE.BufferAttribute(hphase,1));
+starGrp.add(new THREE.Points(hgeo,makeStarMat(0xeaf2ff,1.0)));
+const sgeo=new THREE.BufferGeometry();sgeo.setAttribute('position',new THREE.BufferAttribute(spos,3));
+const smat=new THREE.LineBasicMaterial({color:0xdfeeff,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
+starGrp.add(new THREE.LineSegments(sgeo,smat));
+function updateStars(speed,L){
+  for(let i=0;i<SN;i++){const b=sbase[i];
+    b.z+=speed; if(b.z>30)b.z-=860; if(b.z<-830)b.z+=860;
+    hpos[i*3]=b.x;hpos[i*3+1]=b.y;hpos[i*3+2]=b.z;
+    const o=i*6;spos[o]=b.x;spos[o+1]=b.y;spos[o+2]=b.z;
+    spos[o+3]=b.x;spos[o+4]=b.y;spos[o+5]=b.z-L;}
+  hgeo.attributes.position.needsUpdate=true;
+  sgeo.attributes.position.needsUpdate=true;
+}
+
+/* ===== 5개 세계 ===== */
+function world(w,pos){
+  const grp=new THREE.Group();grp.position.copy(pos);scene.add(grp);
+  const col=new THREE.Color(w.c);
+  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW,color:w.c,transparent:true,opacity:.5,blending:THREE.AdditiveBlending,depthWrite:false}));
+  halo.scale.set(160,160,1);grp.add(halo);
+  let pts,upd=()=>{};
+
+  const mk=(arr,size,op)=>{const cnt=arr.length/3;const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(arr),3));
+    const sz=new Float32Array(cnt),ph=new Float32Array(cnt);
+    for(let i=0;i<cnt;i++){sz[i]=(0.7+Math.pow(Math.random(),2.5)*2.6)*size;ph[i]=Math.random();}
+    g.setAttribute('aSize',new THREE.BufferAttribute(sz,1));
+    g.setAttribute('aPhase',new THREE.BufferAttribute(ph,1));
+    return new THREE.Points(g,makeStarMat(w.c,op));};
+
+  if(w.type==='river'){
+    const a=[];for(let i=0;i<900;i++){a.push((Math.random()-.5)*260,(Math.random()-.5)*26+Math.sin(i)*6,(Math.random()-.5)*120);}
+    pts=mk(a,1.7,.85);grp.add(pts);
+    upd=(t)=>{grp.rotation.z=Math.sin(t*0.1)*0.04;pts.rotation.y=t*0.02;};
+  } else if(w.type==='cluster'){
+    const a=[];for(let i=0;i<700;i++){const r=Math.pow(Math.random(),0.6)*34,th=Math.random()*6.283,ph=Math.acos(2*Math.random()-1);
+      a.push(r*Math.sin(ph)*Math.cos(th),r*Math.sin(ph)*Math.sin(th),r*Math.cos(ph));}
+    pts=mk(a,2.0,.9);grp.add(pts);
+    upd=(t)=>{const s=1+Math.sin(t*0.8)*0.05;grp.scale.set(s,s,s);grp.rotation.y=t*0.05;};
+  } else if(w.type==='spiral'){
+    const a=[];for(let i=0;i<800;i++){const arm=i%3,t2=Math.pow(Math.random(),0.5)*7,
+      ang=t2*1.1+arm*2.094, r=t2*7;
+      a.push(Math.cos(ang)*r+(Math.random()-.5)*8,(Math.random()-.5)*10,Math.sin(ang)*r+(Math.random()-.5)*8);}
+    pts=mk(a,1.8,.9);grp.add(pts);
+    upd=(t)=>{grp.rotation.y=t*0.12;grp.rotation.x=0.5;};
+  } else if(w.type==='reef'){
+    const a=[];for(let i=0;i<700;i++){a.push((Math.random()-.5)*150,(Math.random()-.5)*120,(Math.random()-.5)*150);}
+    pts=mk(a,1.7,.7);grp.add(pts);
+    const drift=pts.geometry.attributes.position.array.slice();
+    upd=(t)=>{const p=pts.geometry.attributes.position.array;for(let i=0;i<p.length;i+=3){p[i]=drift[i]+Math.sin(t*0.3+i)*4;p[i+1]=drift[i+1]+Math.cos(t*0.25+i)*4;}pts.geometry.attributes.position.needsUpdate=true;};
+  } else if(w.type==='ring'){
+    const a=[];const R=42,tr=10;
+    for(let i=0;i<750;i++){const th=Math.random()*6.283,ph=Math.random()*6.283;
+      a.push((R+tr*Math.cos(ph))*Math.cos(th),tr*Math.sin(ph),(R+tr*Math.cos(ph))*Math.sin(th));}
+    pts=mk(a,1.9,.9);grp.add(pts);grp.rotation.x=0.5;
+    upd=(t)=>{grp.rotation.y=t*0.18;};
+  } else if(w.type==='pillar'){
+    const a=[];for(let i=0;i<750;i++){const col=i%5;
+      a.push((col-2)*22+(Math.random()-.5)*8,(Math.random()-.5)*130,(Math.random()-.5)*40);}
+    pts=mk(a,1.7,.85);grp.add(pts);
+    const base=pts.geometry.attributes.position.array.slice();
+    upd=(t)=>{const p=pts.geometry.attributes.position.array;
+      for(let i=1;i<p.length;i+=3){p[i]=((base[i]+65+t*10)%130)-65;}
+      pts.geometry.attributes.position.needsUpdate=true;grp.rotation.y=Math.sin(t*0.1)*0.2;};
+  } else if(w.type==='shell'){
+    const a=[];for(let i=0;i<750;i++){const th=Math.random()*6.283,ph=Math.acos(2*Math.random()-1),r=36+(Math.random()-.5)*5;
+      a.push(r*Math.sin(ph)*Math.cos(th),r*Math.sin(ph)*Math.sin(th),r*Math.cos(ph));}
+    pts=mk(a,1.8,.85);grp.add(pts);
+    upd=(t)=>{grp.rotation.y=t*0.06;grp.rotation.x=t*0.03;};
+  } else { /* heart */
+    const a=[];for(let i=0;i<650;i++){const r=Math.pow(Math.random(),1.4)*26,th=Math.random()*6.283,ph=Math.acos(2*Math.random()-1);
+      a.push(r*Math.sin(ph)*Math.cos(th),r*Math.sin(ph)*Math.sin(th),r*Math.cos(ph));}
+    pts=mk(a,2.1,.95);grp.add(pts);
+    upd=(t)=>{const b=1+Math.sin(t*1.6)*0.09;grp.scale.set(b,b,b);halo.material.opacity=.4+Math.sin(t*1.6)*0.18;};
+  }
+  return {grp,halo,upd};
+}
+const worldObjs=WORLDS.map((w,i)=>world(w, path.getPointAt(PC[i])));
+
+/* ===== 타이틀 DOM ===== */
+const titlesEl=document.getElementById('titles');
+const titleEls=WORLDS.map(w=>{const d=document.createElement('div');d.className='world';
+  d.innerHTML=`<div class="ey">${w.ey}</div><h2>${w.t}<em>${w.em}</em></h2><div class="sub">${w.sub}</div>`;
+  titlesEl.appendChild(d);return d;});
+
+/* ===== 스크롤 → 진행도 + 속도 ===== */
+let scrollY=0,prevScroll=0,warp=0;
+function maxScroll(){return document.getElementById('spacer').offsetHeight - innerHeight;}
+addEventListener('scroll',()=>{scrollY=window.scrollY||document.documentElement.scrollTop;},{passive:true});
+const intro=document.getElementById('intro'),hint=document.getElementById('hint');
+let scrolledOnce=false;
+
+function smooth(t){return t<0?0:t>1?1:t*t*(3-2*t);}
+
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),0.05),t=clock.elapsedTime;
+  nebU.uTime.value=t;
+  starMats.forEach(m=>m.uniforms.uTime.value=t);
+
+  const ms=maxScroll();
+  const p=ms>0?Math.min(Math.max(scrollY/ms,0),1):0;
+
+  // 스크롤 속도 → 워프량
+  const dy=Math.abs(scrollY-prevScroll);prevScroll=scrollY;
+  const VELREF=REDUCED?160:70;
+  let wt=Math.min(dy/VELREF,1);
+  warp+=(wt-warp)*0.12;
+  const L=warp*(REDUCED?22:64);
+  const speed=(REDUCED?0.25:0.7)+warp*(REDUCED?12:64);   // 항상 은은히 표류 + 워프 가속
+  updateStars(speed,L);
+  smat.opacity=warp*0.78;
+
+  // 카메라: 스플라인 곡선을 따라 흐름 (직선이 아니라 굽이침)
+  const pp=Math.min(Math.max(p,0),1);
+  path.getPointAt(pp,_p);
+  path.getTangentAt(pp,_t);
+  _p.x+=Math.sin(t*0.3)*2.4; _p.y+=Math.cos(t*0.23)*1.7;       // 표류 흔들림
+  camera.position.copy(_p);
+  camera.lookAt(_p.x+_t.x,_p.y+_t.y,_p.z+_t.z);                 // 진행 방향을 바라봄 → 자연 banking
+  camera.rotateZ(Math.sin(t*0.13)*0.02);                       // 미세 롤
+
+  // 현재 세계 색 보간 → 배경 성운
+  const fp=p*(N-1); const i0=Math.max(0,Math.min(N-1,Math.floor(fp))); const i1=Math.min(N-1,i0+1);
+  const f=fp-i0;
+  nebU.uA.value.lerpColors(new THREE.Color(WORLDS[i0].a),new THREE.Color(WORLDS[i1].a),f);
+  nebU.uB.value.lerpColors(new THREE.Color(WORLDS[i0].b),new THREE.Color(WORLDS[i1].b),f);
+  nebU.uC.value.lerpColors(new THREE.Color(WORLDS[i0].c),new THREE.Color(WORLDS[i1].c),f);
+
+  // 세계 애니메이션 + 타이틀 명멸
+  worldObjs.forEach((o,i)=>{o.upd(t);
+    const d=Math.abs(p-PC[i]);
+    const vis=smooth(1-d/0.05)*(1-Math.min(warp*1.3,1));   // 워프 중엔 글자 숨김
+    titleEls[i].style.opacity=vis.toFixed(3);
+    titleEls[i].style.transform=`translateY(${-50 + (p-PC[i])*120}%)`;
+  });
+
+  // 인트로/힌트 페이드
+  if(p>0.02 && !scrolledOnce){scrolledOnce=true;hint.style.opacity='0';}
+  intro.style.opacity=Math.max(0,1-p/0.05).toFixed(3);
+
+  renderer.render(scene,camera);
+}
+animate();
+
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);nebU.uAspect.value=innerWidth/innerHeight;});
+
+setTimeout(()=>{const b=document.getElementById('boot');b.style.opacity='0';setTimeout(()=>b.remove(),800);},700);
+</script>
+</body>
+</html>
